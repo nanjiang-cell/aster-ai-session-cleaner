@@ -1,21 +1,28 @@
 <#
 .SYNOPSIS
-  Loads the toolchain environment for building Aster (AI Session Cleaner) on this machine.
+  Loads the toolchain environment for building Aster (AI Session Cleaner).
 
 .DESCRIPTION
-  This machine keeps its toolchains outside C: (see docs/DEVELOPMENT.md):
+  Reads toolchain locations from environment variables so the repo contains no
+  machine-specific paths:
 
-    E:\X\Desktop\AI-Out put\.tools\node-v26.15.1-win-x64   Node.js + npm
-    E:\X\Desktop\AI-Out put\.tools\cargo                  CARGO_HOME
-    E:\X\Desktop\AI-Out put\.tools\rustup                 RUSTUP_HOME
-    E:\asc-mingw\mingw64                                   MinGW-w64 (gcc / windres / dlltool)
-    E:\asc-work                                            space-free junction to the workspace output dir
+    ASTER_TOOLS_ROOT   parent directory containing node / cargo / rustup / mingw64
+    ASTER_MINGW_ROOT   MinGW-w64 root (gcc / windres / dlltool), optional
+    ASTER_TARGET_DIR   space-free Cargo target directory, optional
+    ASTER_TMP_DIR      temporary directory kept off C:, optional
 
-  Two path constraints make the junctions necessary:
-    1. GNU windres (used by tauri-winres) splits its arguments on spaces, so the
-       Rust target directory must not contain spaces.
-    2. gcc resolves its install prefix from its own path, so MinGW itself must
-       live in a space-free directory.
+  Expected layout under ASTER_TOOLS_ROOT:
+    node-v<version>-win-x64\   Node.js + npm
+    cargo\                     CARGO_HOME
+    rustup\                    RUSTUP_HOME
+    tmp\                       temporary files
+
+  GNU windres (used by tauri-winres) splits its arguments on spaces, so the
+  Rust target directory must not contain spaces. gcc resolves its install
+  prefix from its own path, so MinGW must also live in a space-free directory.
+
+  If these variables are unset, the script falls back to standard installed
+  toolchains on PATH (node / cargo / rustup) and a local target directory.
 
   Usage (dot-source it in the current session):
     . .\scripts\dev-env.ps1
@@ -30,54 +37,57 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
-$toolsRoot = 'E:\X\Desktop\AI-Out put\.tools'
-$mingwRoot = 'E:\asc-mingw\mingw64'
-$nodeDir = Join-Path $toolsRoot 'node-v26.15.1-win-x64'
-$cargoHome = Join-Path $toolsRoot 'cargo'
-$rustupHome = Join-Path $toolsRoot 'rustup'
-$targetScratch = 'E:\asc-work'
-
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$workspaceRoot = Split-Path -Parent $projectRoot
+$toolsRoot = $env:ASTER_TOOLS_ROOT
+$mingwRoot = $env:ASTER_MINGW_ROOT
+$targetScratch = $env:ASTER_TARGET_DIR
 
-if (-not (Test-Path $nodeDir)) { throw "Node.js not found at $nodeDir" }
-if (-not (Test-Path (Join-Path $cargoHome 'bin\cargo.exe'))) { throw "Cargo not found in $cargoHome" }
-if (-not (Test-Path (Join-Path $mingwRoot 'bin\gcc.exe'))) { throw "MinGW not found at $mingwRoot" }
+if ($toolsRoot) {
+  $nodeDir = Get-ChildItem -Path $toolsRoot -Directory -Filter 'node-v*-win-x64' | Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+  $cargoHome = Join-Path $toolsRoot 'cargo'
+  $rustupHome = Join-Path $toolsRoot 'rustup'
+  $scratch = if ($env:ASTER_TMP_DIR) { $env:ASTER_TMP_DIR } else { Join-Path $toolsRoot 'tmp' }
+} else {
+  $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+  $nodeDir = if ($nodeCmd) { Split-Path -Parent $nodeCmd.Source } else { $null }
+  $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+  $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
+  $scratch = if ($env:ASTER_TMP_DIR) { $env:ASTER_TMP_DIR } else { Join-Path $env:TEMP 'aster' }
+}
 
-$env:CARGO_HOME = $cargoHome
-$env:RUSTUP_HOME = $rustupHome
-$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = Join-Path $mingwRoot 'bin\gcc.exe'
+if (-not $mingwRoot) {
+  $candidate = Join-Path $env:USERPROFILE 'mingw64'
+  if (Test-Path (Join-Path $candidate 'bin\gcc.exe')) { $mingwRoot = $candidate }
+}
 
-# Put our toolchains first on PATH for this process only.
-$toolPath = @(
-  $nodeDir,
-  (Join-Path $cargoHome 'bin'),
-  (Join-Path $mingwRoot 'bin')
-) -join ';'
-$env:PATH = "$toolPath;$env:PATH"
+if ($nodeDir -and (Test-Path $nodeDir)) {
+  $env:PATH = "$nodeDir;$env:PATH"
+}
+if (Test-Path (Join-Path $cargoHome 'bin\cargo.exe')) {
+  $env:CARGO_HOME = $cargoHome
+  $env:RUSTUP_HOME = $rustupHome
+  $env:PATH = "$(Join-Path $cargoHome 'bin');$env:PATH"
+}
+if ($mingwRoot -and (Test-Path (Join-Path $mingwRoot 'bin\gcc.exe'))) {
+  $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = Join-Path $mingwRoot 'bin\gcc.exe'
+  $env:PATH = "$(Join-Path $mingwRoot 'bin');$env:PATH"
+}
 
-# Keep temporary files off C: (sandbox / cleanup).
-$scratch = Join-Path $toolsRoot 'tmp'
 New-Item -ItemType Directory -Force -Path $scratch | Out-Null
 $env:TMP = $scratch
 $env:TEMP = $scratch
 
-# GNU windres cannot handle spaces in the target directory. When the workspace
-# path contains a space, use the space-free junction (E:\asc-work) as the cargo
-# target directory.
-if ($workspaceRoot -match '\s') {
-  if (-not (Test-Path $targetScratch)) {
-    Write-Warning "Space-free junction $targetScratch not found. Create it with: cmd /c mklink /J `"$targetScratch`" `"$workspaceRoot`""
+# Use a space-free target directory when the project path contains spaces.
+if ($projectRoot -match '\s') {
+  if ($targetScratch -and (Test-Path $targetScratch)) {
+    $env:CARGO_TARGET_DIR = Join-Path (Join-Path $targetScratch (Split-Path -Leaf $projectRoot)) 'src-tauri\target'
   } else {
-    $relativeTarget = Join-Path $targetScratch (Split-Path -Leaf $projectRoot)
-    $env:CARGO_TARGET_DIR = Join-Path $relativeTarget 'src-tauri\target'
+    Write-Warning 'Project path contains spaces; set ASTER_TARGET_DIR to a space-free directory for Cargo.'
   }
 }
 
-Write-Host "node     : $(& (Join-Path $nodeDir 'node.exe') -v)"
-Write-Host "npm      : $(& (Join-Path $nodeDir 'npm.cmd') -v)"
-Write-Host "rustc    : $(& (Join-Path $cargoHome 'bin\rustc.exe') -V)"
-Write-Host "toolchain: $(& (Join-Path $cargoHome 'bin\rustup.exe') show active-toolchain)"
+if (Get-Command node -ErrorAction SilentlyContinue) { Write-Host "node     : $(node -v)" }
+if (Get-Command cargo -ErrorAction SilentlyContinue) { Write-Host "rustc    : $(rustc -V)" }
 if ($env:CARGO_TARGET_DIR) { Write-Host "target   : $env:CARGO_TARGET_DIR" }
 
 if ($Run) {

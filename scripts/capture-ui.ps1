@@ -8,7 +8,7 @@
 
   Usage:
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\capture-ui.ps1 `
-      -OutputDir E:\asc-work\shots
+      -OutputDir <输出目录>
 
   Requirements:
     - A server serving the app (default: Vite dev server at http://127.0.0.1:1420)
@@ -51,7 +51,7 @@ New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
 # Headless Edge mishandles spaces in --screenshot / --user-data-dir, so capture
 # into a space-free scratch directory first and copy the PNGs afterwards.
-$scratch = 'E:\asc-work\shots-scratch'
+$scratch = if ($env:ASTER_TARGET_DIR) { Join-Path $env:ASTER_TARGET_DIR 'shots-scratch' } else { Join-Path $OutputDir 'shots-scratch' }
 New-Item -ItemType Directory -Force -Path $scratch | Out-Null
 $env:TMP = $scratch
 $env:TEMP = $scratch

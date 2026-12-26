@@ -59,10 +59,10 @@
 
 ## 快速开始
 
-本机工具链位于工作区上级目录 `E:\X\Desktop\AI-Out put\.tools`（Node.js / Rust / MinGW），详见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+构建需要 Node.js、Rust（x86_64-pc-windows-gnu 目标）与 MinGW-w64；工具链路径可通过 `ASTER_TOOLS_ROOT` 等环境变量指定，详见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
 ```powershell
-cd "E:\X\Desktop\AI-Out put\output\AI-Session-Cleaner"
+cd <项目目录>
 
 # 1. 加载本机工具链环境（Node / Cargo / MinGW / 无空格 target 目录）
 . .\scripts\dev-env.ps1
@@ -81,20 +81,20 @@ npm run tauri:dev    # Tauri 桌面窗口（需要 dev server 已在运行或由
 npm run build        # 前端生产构建 -> dist/
 cargo build --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-gnu            # 调试版（需配合 Vite dev server）
 
-# 6. 发布版 + 便携目录 + 快捷方式（生成 ../Aster/ 与桌面 Aster.lnk）
+# 6. 发布版 + 便携目录 + 桌面快捷方式（生成 ../Aster/ 与桌面 Aster.lnk）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1
 ```
 
-> 说明：本机工作区路径包含空格，GNU `windres` 无法处理带空格的 `OUT_DIR`，因此 `scripts/dev-env.ps1` 会把 `CARGO_TARGET_DIR` 指向无空格的目录联接 `E:\asc-work\AI-Session-Cleaner\src-tauri\target`。详见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+> 说明：若项目路径包含空格，GNU `windres` 无法处理带空格的 `OUT_DIR`，可通过 `ASTER_TARGET_DIR` 指定无空格的 Cargo 目标目录。详见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
 ## 启动方式
 
 | 方式 | 路径 |
 | --- | --- |
-| 桌面快捷方式 | `E:\X\Desktop\Aster.lnk` |
-| 输出目录快捷方式 | `E:\X\Desktop\AI-Out put\output\Aster.lnk` |
-| 便携目录 | `E:\X\Desktop\AI-Out put\output\Aster\`（`Aster.exe` + `WebView2Loader.dll` + `portable.flag` + `README.txt`） |
-| 便携数据 | `...\Aster\data\`（首次启动自动创建，模式 `portable`） |
+| 便携版（推荐） | 解压 `Aster-portable.zip` 后双击 `Aster.exe` |
+| 便携目录 | `<输出目录>\Aster\`（`Aster.exe` + `WebView2Loader.dll` + `portable.flag` + `README.txt`） |
+| 便携数据 | `<输出目录>\Aster\data\`（首次启动自动创建，模式 `portable`，不写 AppData） |
+| 桌面快捷方式 | 运行 `scripts\build-release.ps1` 后自动在桌面创建 `Aster.lnk` |
 
 > 快捷方式指向**发布版**（前端已内嵌、无控制台窗口），不需要启动 Vite。调试版 exe 位于 `src-tauri\target\x86_64-pc-windows-gnu\debug\`，需要 Vite 开发服务器配合。
 

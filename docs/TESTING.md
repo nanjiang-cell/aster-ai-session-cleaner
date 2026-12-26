@@ -18,7 +18,7 @@
 ## 2. 测试命令
 
 ```powershell
-cd "E:\X\Desktop\AI-Out put\output\AI-Session-Cleaner"
+cd <项目目录>
 
 # 一键运行全部检查（TypeScript + Vitest + Vite build + cargo check + cargo test）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1
